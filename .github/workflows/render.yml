@@ -176,4 +176,7 @@ jobs:
               { [ $i -le 2 ] && cat err.txt || tail -n 2 err.txt; } | sed 's/x-access-token:[^@]*@/x-access-token:***@/'
               sleep $(( 1 + RANDOM % (3 + 2 * i) ))
             done; echo "nie wysłano"; return 1; }
+          # 30.11: okladka.py trzyma modele pomocnicze (.blend) w <out>/_modele; GitHub odrzuca pliki > 100 MB („pre-receive hook declined”), a strojenie.py ich nie czyta
+          find ../wynik -type f \( -name '*.blend' -o -name '*.blend1' -o -size +50M \) -printf 'pomijam %s B %P\n' -delete; find ../wynik -mindepth 1 -type d -empty -delete
+          echo "do wysłania: $(find ../wynik -type f | wc -l) plików, $(du -sh ../wynik | cut -f1)"
           wyslij render-wyniki "wyniki/${{ github.run_id }}/${{ matrix.shard }}" ../wynik "render ${{ github.run_id }} shard ${{ matrix.shard }}"
