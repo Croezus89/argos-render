@@ -173,7 +173,7 @@ jobs:
               t="$sub"; p="$2"; while [ "$p" != "." ] && [ -n "$p" ]; do r="${baza:+$baza:}$(dirname "$p")"; [ "$(dirname "$p")" = "." ] && r="$baza"; t=$( [ -n "$baza" ] && wstaw "$r" "$(basename "$p")" "$t" || printf '040000 tree %s\t%s\n' "$t" "$(basename "$p")" | git mktree --missing ); p=$(dirname "$p"); done
               c=$(git commit-tree "$t" ${baza:+-p $baza} -m "$4") || { echo "nie wysłano (commit)"; return 1; }
               git push -q o "$c:refs/heads/$1" 2>err.txt && { echo "wysłane (próba $i)"; return 0; }
-              tail -n 2 err.txt | sed 's/x-access-token:[^@]*@/x-access-token:***@/'
+              { [ $i -le 2 ] && cat err.txt || tail -n 2 err.txt; } | sed 's/x-access-token:[^@]*@/x-access-token:***@/'
               sleep $(( 1 + RANDOM % (3 + 2 * i) ))
             done; echo "nie wysłano"; return 1; }
           wyslij render-wyniki "wyniki/${{ github.run_id }}/${{ matrix.shard }}" ../wynik "render ${{ github.run_id }} shard ${{ matrix.shard }}"
