@@ -1,4 +1,4 @@
-# Rendery Blendera na wielu maszynach naraz. W tym repo nie ma żadnych naszych plików: skrypty pobierane są w trakcie z repo prywatnego
+# Rendery Blendera na wielu maszynach naraz. Kod generatorów z tego repo (narzedzia/); z repo prywatnego tylko plik zadania i tryb zapasowy
 # (sekret PRYWATNE_REPO_TOKEN), a obrazki od razu wracają do repo prywatnego (gałąź render-wyniki). Uruchamianie tylko ręczne.
 name: render
 on:
@@ -69,7 +69,66 @@ jobs:
               if not ok(zad) or not zad.endswith('.json'): blad('brak wejścia „warianty” i złe/puste „zadanie”')
               wypisz('wzorce', [os.path.dirname(zad)]); print('zadanie z pliku')
           PY
-      - name: Skrypty z repo prywatnego
+      # F1a (30.11.2026, opcja A): kod generatorów leży w tym repo (narzedzia/, kopia z listy dozwolonych, hashe w narzedzia/LISTA.txt).
+      # Gałąź kodu = wejście „ref”, gdy taka gałąź jest w tym repo, inaczej gałąź tego przebiegu. Z repo prywatnego tylko plik zadania
+      # (tryb „zadanie”) i, gdy kopia publiczna nie wystarcza (skrypt spoza listy, katalog spoza kopii, inne hashe niż „hasze” z zadania
+      # albo zadanie bez „hasze”), skrypty jak dotąd (tryb zapasowy).
+      - name: Gałąź kodu w tym repo
+        id: g
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          if [[ "$REF" =~ ^[A-Za-z0-9_./-]+$ ]] && git ls-remote --exit-code --heads "https://github.com/${{ github.repository }}" "refs/heads/$REF" > /dev/null 2>&1; then
+            echo "ref=$REF" >> $GITHUB_OUTPUT; echo "kod: gałąź z wejścia ref"; else echo "ref=${{ github.sha }}" >> $GITHUB_OUTPUT; echo "kod: gałąź przebiegu"; fi
+      - name: Kod z tego repo (narzedzia/)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.g.outputs.ref }}
+          path: publiczne
+          sparse-checkout: narzedzia
+          persist-credentials: false
+      - name: Plik zadania z repo prywatnego (tylko tryb „zadanie”)
+        if: inputs.warianty == ''
+        uses: actions/checkout@v4
+        with:
+          repository: Croezus89/Argos-Studios
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PRYWATNE_REPO_TOKEN }}
+          path: prywatne-zadanie
+          filter: blob:none
+          sparse-checkout: ${{ steps.z.outputs.wzorce }}
+          persist-credentials: false
+      - name: Skąd kod (w logu tylko liczby)
+        id: k
+        env:
+          ZADANIE: ${{ inputs.zadanie }}
+        run: |
+          [ -n "${{ inputs.warianty }}" ] || cp "prywatne-zadanie/$ZADANIE" ~/zadanie.json
+          python3 - <<'PY'
+          import json, os, re, sys
+          z = json.load(open(os.path.expanduser('~/zadanie.json')))
+          kat = z.get('katalogi') or [os.path.dirname(os.path.dirname(z['skrypt']))]
+          if not all(re.match(r'^[A-Za-z0-9_./-]+$', k) and '..' not in k for k in kat): sys.exit('BŁĄD zadania: zła ścieżka w „katalogi”')
+          lista = {}
+          if os.path.isfile('publiczne/narzedzia/LISTA.txt'):
+              for l in open('publiczne/narzedzia/LISTA.txt'):
+                  h, _, p = l.strip().partition(' ')
+                  if p: lista[p] = h
+          hz = z.get('hasze') if isinstance(z.get('hasze'), dict) else None
+          powod = []
+          if not hz: powod.append('zadanie bez „hasze”')
+          if z['skrypt'] not in lista: powod.append('skrypt spoza kopii')
+          brak = [k for k in kat if not any(p.startswith(k.rstrip('/') + '/') for p in lista)]
+          if brak: powod.append(f'katalogów spoza kopii: {len(brak)}')
+          inne = [p for p, h in (hz or {}).items() if lista.get(p) != h]
+          if inne: powod.append(f'plików z innym hashem: {len(inne)}')
+          zr = 'prywatne' if powod else 'publiczne/narzedzia'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f: f.write(f'zrodlo={zr}\nkatalogi<<KONIEC\n' + ''.join(k + '\n' for k in kat) + 'KONIEC\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as f: f.write(f'KOD={os.path.abspath(zr)}\n')
+          print(f'kod: {"repo prywatne (" + "; ".join(powod) + ")" if powod else "to repo"}; plików w kopii: {len(lista)}, hashy sprawdzonych: {len(hz or {})}')
+          PY
+      - name: Skrypty z repo prywatnego (tylko tryb zapasowy)
+        if: steps.k.outputs.zrodlo == 'prywatne'
         uses: actions/checkout@v4
         with:
           repository: Croezus89/Argos-Studios
@@ -77,24 +136,11 @@ jobs:
           token: ${{ secrets.PRYWATNE_REPO_TOKEN }}
           path: prywatne
           filter: blob:none
-          sparse-checkout: ${{ steps.z.outputs.wzorce }}
+          sparse-checkout: ${{ steps.k.outputs.katalogi }}
           persist-credentials: false
-      - name: Katalogi skryptu (zadanie z pliku)
-        if: inputs.warianty == ''
-        env:
-          T: ${{ secrets.PRYWATNE_REPO_TOKEN }}
-          ZADANIE: ${{ inputs.zadanie }}
+      - name: Liczby zadania
         run: |
-          cp "prywatne/$ZADANIE" ~/zadanie.json
-          mapfile -t K < <(python3 -c "
-          import json, os, re, sys
-          z = json.load(open(os.path.expanduser('~/zadanie.json'))); kat = z.get('katalogi') or [os.path.dirname(os.path.dirname(z['skrypt']))]
-          for k in kat:
-              if not re.match(r'^[A-Za-z0-9_./-]+$', k) or '..' in k: sys.exit('zła ścieżka')
-              print(k)")
-          H="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"
-          git -C prywatne -c "http.https://github.com/.extraheader=$H" sparse-checkout add "${K[@]}" > /dev/null 2>&1 || { echo "sparse-checkout add: błąd"; exit 1; }
-          echo "wariantów: $(python3 -c "import json,os;print(len(json.load(open(os.path.expanduser('~/zadanie.json')))['warianty']))"), katalogów skryptu: ${#K[@]}"
+          echo "wariantów: $(python3 -c "import json,os;print(len(json.load(open(os.path.expanduser('~/zadanie.json')))['warianty']))")"
       - name: Blender 5.2.4 (z pamięci podręcznej)
         id: cache
         uses: actions/cache@v4
@@ -108,7 +154,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/tekstury
-          key: tekstury-polyhaven-1k-v1-${{ hashFiles('prywatne/**/zestaw/drzewo.py') }}
+          key: tekstury-polyhaven-1k-v1-${{ hashFiles('prywatne/**/zestaw/drzewo.py', 'publiczne/narzedzia/**/zestaw/drzewo.py') }}
           restore-keys: tekstury-polyhaven-1k-v1-
       - name: Tekstury (kora drzew z drzewo.py + opcjonalne „tekstury” z zadania)
         run: |
@@ -119,7 +165,7 @@ jobs:
             for m in diff nor_gl; do f="$2/$1_${m}_1k.jpg"; [ -s "$f" ] && continue
               curl -sfSL --retry 3 -o "$f" "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/$1/$1_${m}_1k.jpg" || { echo "BŁĄD tekstury $1 ($m)"; exit 1; }
             done; }
-          K=$( (cat prywatne/gry/*/*/blender/zestaw/drzewo.py 2>/dev/null || true) | (grep -oE "tex='[a-z0-9_]+'" || true) | sed "s/tex='//;s/'//" | sort -u)
+          K=$( (cat "$KOD"/gry/*/*/blender/zestaw/drzewo.py 2>/dev/null || true) | (grep -oE "tex='[a-z0-9_]+'" || true) | sed "s/tex='//;s/'//" | sort -u)
           for n in $K; do pobierz "$n" ~/tekstury/kora; done
           D=$(python3 -c "
           import json, os, re, sys
@@ -134,15 +180,15 @@ jobs:
       - name: Render (bez wypisywania treści)
         run: |
           sudo apt-get install -y -q libxi6 libxkbcommon0 libxxf86vm1 libgl1 libegl1 >/dev/null 2>&1 || true
-          cd prywatne
-          python3 - ~/zadanie.json "${{ matrix.shard }}" "${{ inputs.maszyny }}" > ../polecenia.txt <<'PY'
-          import json, sys
+          cd "$KOD"
+          python3 - ~/zadanie.json "${{ matrix.shard }}" "${{ inputs.maszyny }}" > "$GITHUB_WORKSPACE/polecenia.txt" <<'PY'
+          import json, os, sys
           z = json.load(open(sys.argv[1])); s, n = int(sys.argv[2]), int(sys.argv[3])
           for i, w in enumerate(z["warianty"]):
               if i % n == s:
-                  print(json.dumps([z["skrypt"], f"../wynik/{i:03d}", *z.get("args", []), *(["--wariant", w] if w else [])]))
+                  print(json.dumps([z["skrypt"], os.path.join(os.environ["GITHUB_WORKSPACE"], "wynik", f"{i:03d}"), *z.get("args", []), *(["--wariant", w] if w else [])]))
           PY
-          mkdir -p ../wynik; ok=0; zle=0
+          mkdir -p "$GITHUB_WORKSPACE/wynik"; ok=0; zle=0
           while read -r l; do
             skr=$(python3 -c "import json,sys;print(json.loads(sys.argv[1])[0])" "$l"); out=$(python3 -c "import json,sys;print(json.loads(sys.argv[1])[1])" "$l")
             mapfile -t reszta < <(python3 -c "import json,sys;[print(x) for x in json.loads(sys.argv[1])[2:]]" "$l")
@@ -157,7 +203,7 @@ jobs:
               echo "BŁĄD wariantu $out:"; head -n 8 "$out/BLAD.txt"
             fi
             rm -f "$out.log"
-          done < ../polecenia.txt
+          done < "$GITHUB_WORKSPACE/polecenia.txt"
           echo "warianty: ok $ok, błąd $zle; rdzeni: $(nproc)"
       - name: Obrazki do repo prywatnego (gałąź render-wyniki)
         env:
