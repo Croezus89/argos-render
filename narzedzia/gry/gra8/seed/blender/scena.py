@@ -701,7 +701,8 @@ def brzeg():
             kk = nt.nodes.new('ShaderNodeValToRGB'); kk.color_ramp.elements[0].color = ST.srgb('#6f6b63'); kk.color_ramp.elements[1].color = ST.srgb('#9a958a'); nt.links.new(sz.outputs['Fac'], kk.inputs['Fac'])
             nt.links.new(mieszaj(nt, mr.outputs['Result'], kk.outputs['Color'], ST.srgb(PALETA_MCHU[1])), b.inputs['Base Color'])
             o.data.materials.append(m); kepka_trawy(12, W_ * 1.1, 2.4, 9, tr)
-        px = 4.0; ST.kamera_bok((0, 0, H_ * 0.42), W_, H_, px, S, uniesienie=12.0)
+        px = 8.0 if typ == 'st' else 4.0   # 1.12 (krytyk gry r8 luka 3): stokrotki w 2x (126 px zamiast 63), na 1366 rysowane ok. 28-38 px były miękkie
+        ST.kamera_bok((0, 0, H_ * 0.42), W_, H_, px, S, uniesienie=12.0)
         ST.render(S, nazwa, (0, 0, 0), px)
 
 
