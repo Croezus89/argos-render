@@ -2,7 +2,7 @@
 5e056a7151c799167ca43a1e81578f4558cb7a67 gry/gra8/seed/blender/scena.py
 a3dc068340f4b322738558f6e5222b85f45267b9 gry/gra8/seed/blender/studio.py
 998603a23c7aada542a116e65db53fea8e62fc87 gry/gra8/seed/blender/zestaw/brzeg_2d.py
-f81e56910f8cf2d7bdffb520427fb2b541913314 gry/gra8/seed/blender/zestaw/drzewo.py
+25a3b63e92027912608a67829d1a08987e761fd3 gry/gra8/seed/blender/zestaw/drzewo.py
 6065e39c47bda75a54d9cff4024e48cf4789cffe gry/gra8/seed/blender/zestaw/dzieciol.py
 dd3f71dae69edf637838ccc68bf8977116073d3d gry/gra8/seed/blender/zestaw/gasienica.py
 65b3fb82df92409c2e01a2e4b96572bfaf3b1d29 gry/gra8/seed/blender/zestaw/grzyb.py

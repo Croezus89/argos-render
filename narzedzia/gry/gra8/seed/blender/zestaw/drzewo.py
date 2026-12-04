@@ -431,7 +431,11 @@ def liscie(G, gal, rng, ob):
     # kolor: barwa gatunku + malarskie światło: brzeg korony od słońca jaśniej i żółciej, w głębi ciemniej i chłodniej
     rz = L.get('rozrzut', 0.13); rho0 = np.clip(np.array([ob.rho(o) if ob is not None else 1.0 for o in O]), 0, 1.1)
     rzb = rz + L.get('rozrzut_brzeg', 0.0) * np.clip((rho0 - 0.75) / 0.3, 0, 1)   # brzeg korony: listki bardziej różne (wzór: pojedyncze liście czytelne na brzegu)
-    base = np.array(kol)[KO] * (1 + rzb[:, None] * rng.uniform(-1, 0.9, size=(nl, 1)))
+    mn = 1 + rzb[:, None] * rng.uniform(-1, 0.9, size=(nl, 1)); base = np.array(kol)[KO] * mn
+    if L.get('grupy'):   # drzewo mądrości (projekt 3.12): każdy listek losowo w jednej z grup barw (osobny generator: kształt i układ jak bez grup)
+        LG = L['grupy']; gi = np.random.default_rng(L.get('grupy_ziarno', 11)).integers(len(LG), size=nl)
+        kolG = np.array([[lin(h) for h in g['kolory']] for g in LG]); base = kolG[gi, KO % kolG.shape[1]] * mn
+        ciem = np.array([lin(g.get('cien', L['cien'])) for g in LG])[gi]; jas = np.array([lin(g.get('swiatlo', L['swiatlo'])) for g in LG])[gi]
     rho = np.array([ob.rho(o) if ob is not None else 1.0 for o in O]); rho = np.clip(rho, 0, 1.1)
     sl = np.clip(nrm(O - ob.c) @ SLONCE if ob is not None else np.zeros(nl), -1, 1)
     sw = np.clip(L.get('sw_brzeg', 0.5) * (rho - 0.55) / 0.45 * (0.5 + 0.5 * sl) + L.get('sw_slonce', 0.25) * sl, -1, 1)
@@ -644,6 +648,9 @@ def kwiaty(G, gal, rng, ob):
     if K.get('swieca'): return swiece(G, K, konce, rng, ob)
     Vt, Ft = PLATEK; nvt = len(Vt); V, F, C = [], [], []; S, R, KK = [], [], []
     baza, czubek = lin(K.get('nasada', K['kolory'][0])), [lin(h) for h in K['kolory']]; srod = lin(K.get('srodek', '#e8c040'))
+    # drzewo mądrości (projekt 3.12): grupy barw kwiatów (np. 1/3 fiolet jakarandy, 1/3 niebieski, 1/3 turkus), losowane osobnym generatorem, żeby
+    # kształt i układ kwiatów zostały jak w jakarandzie; grupy_na: 'baldach' (całe grono w jednej barwie) albo 'kwiat' (każdy kwiatek osobno)
+    KG = [[lin(h) for h in g] for g in K['grupy']] if K.get('grupy') else None; rg = np.random.default_rng(K.get('grupy_ziarno', 7)); na_kw = K.get('grupy_na', 'baldach') == 'kwiat'
     for i, g in enumerate(konce[:K['n']]):
         p, t, _ = g.w(g.L()); zew = nrm(np.array([p[0], p[1], 0.0]) + 1e-6)
         n = nrm(zew * 0.55 + np.array([0, -K.get('ku_widzowi', 0.65), 0]) + GORA * 0.45 + rng.normal(size=3) * 0.25)
@@ -652,9 +659,11 @@ def kwiaty(G, gal, rng, ob):
             jasn = 1.0
             if K.get('brzeg'):   # jakaranda (21.11, E1): jaśniejsze grona na brzegu sylwetki (wzór: jasny lawendowy obrys); wokół prześwitów nie pomagało (r11: brzeg prześwitów L 37 → 38)
                 jasn = 1.0 + K['brzeg'] * float(np.clip((ob.rho(np.array([p[0], 0.0, p[2]])) - 0.8) / 0.2, 0, 1))
+            gb = KG[rg.integers(len(KG))] if KG else czubek
             for q in range(K['baldach']):
                 a = rng.uniform(0, math.tau); r = K['r'] * math.sqrt(rng.uniform(0, 1)); c = p + n * 0.4 + (u * math.cos(a) + v * math.sin(a)) * r - n * 0.12 * (r / K['r']) ** 2
-                S.append(c); R.append(K.get('r_kw', 0.32) * rng.uniform(0.8, 1.2)); KK.append(czubek[rng.integers(len(czubek))] * rng.uniform(0.92, 1.05) * jasn)
+                pal = KG[rg.integers(len(KG))] if KG and na_kw else gb
+                S.append(c); R.append(K.get('r_kw', 0.32) * rng.uniform(0.8, 1.2)); KK.append(pal[rng.integers(len(czubek)) % len(pal)] * rng.uniform(0.92, 1.05) * jasn)
             continue
         if rng.uniform() < K.get('paki', 0.0):   # pąk: wydłużona kulka w barwie płatka
             S.append(p + t * 0.5); R.append(K['dl'] * 0.32); KK.append(czubek[0] * 0.8); continue
@@ -899,15 +908,18 @@ def GATUNKI():
     # (mps pni, spirala mso/msp), grubsze konary (mkon), rury tylko do rzędu mrd (bez plątaniny gałązek), złote żyłki jako świecące linie (zylki_linie),
     # korzenie-rury po ziemi (korzenie), mały ciemny kopczyk z mchem, większe niebieskofioletowe grzybki; wartości domyślne = baza r2 v0 z tymi zmianami
     _ps = max(1, int(D('mps', 3)))
-    G['drzewo_madrosci'] = dict(G['jakaranda'], plik='drzewo_madrosci', ziarno=int(D('mz', 91)), px=D('mpx', 3.4), kwiaty=None, dziury=None, luk=None,
+    G['drzewo_madrosci_wierzba'] = dict(G['jakaranda'], plik='drzewo_madrosci_wierzba', ziarno=int(D('mz', 91)), px=D('mpx', 3.4), kwiaty=None, dziury=None, luk=None,
         pnie=(lambda rng, _n=_ps, _L=140 * D('mpl', 0.55), _r=D('mr0', 14) * D('mpr', 0.5): [(np.array([0.0, 0.0, 1.0]), _L, _r)] * _n),
         splot=(D('mso', 1.1), D('msp', 9.0)) if _ps > 1 else None, nasada_gl=None,
         pien_koniec=D('mpk', 0.6), rozszerzenie=D('mroz', 1.6), rozszerzenie_h=6.0, esowate=D('mes', 0.02),
         g1=[dict(g, n=max(1, round(g['n'] * D('mg1', 1.0) / _ps)), rmax=g['rmax'] * D('mkon', 1.7)) for g in G['jakaranda']['g1']],
         rury_do=int(D('mrd', 2)), konary_tnij=D('mkt2', 0.7), podloga=-0.5,
         lisc=dict(G['jakaranda']['lisc'], typ='jarzebina', dl=D('mldl', 3.8), gest=D('mgest', 0.12), kolory={'z': ['#6aa040', '#5c9436', '#78ae4a', '#4f8a30', '#82b850'], 't': ['#4f9e78', '#3f8f86', '#62b08a', '#4a8a6a', '#78c09a'],
-                          'n': ['#3f8f96', '#357f92', '#4fa0a8', '#2f7286', '#5cb4b4']}[WAR.get('mlk', 'z')],   # mlk: paleta kopuły (z zieleń, t zielono-turkusowa, n turkusowo-niebieska; 25.11 r1: zielona kopuła zasłaniała pasma)
-                  cien=WAR.get('mcien', '#24461a'), swiatlo=WAR.get('msw', {'z': '#c8ec7a', 't': '#8ee0c0', 'n': '#8ad8e8'}[WAR.get('mlk', 'z')])),
+                          'n': ['#3f8f96', '#357f92', '#4fa0a8', '#2f7286', '#5cb4b4'],
+                          'w': ['#5c9a3a', '#6cae48', '#3f9e86', '#4cb4a8', '#7e9ae0', '#9a8ad8'],
+                          'v': ['#8cc850', '#9ad060', '#7cbc44', '#3fb8c8', '#2fa8c0', '#48c0d0', '#7a86e8', '#9a7ce0', '#8a96f0'],
+                          'x': ['#4aa820', '#5cb82c', '#3c9818', '#0fa0b0', '#0890a8', '#18b0c0', '#14a4b8', '#5048d8', '#6a3cd0', '#4a5ae0']}[WAR.get('mlk', 'z')],   # v (2.12 r5, uwaga pkt 8): barwy wzoru z bramki (h* zieleni 122, turkusu 200, fioletu 262), 3/3/3; x (2.12 r6): te same odcienie mocniej nasycone (r5 miało medianę nasycenia 0,28 przy 0,58 we wzorze), turkus 4/10 jak udział turkusu we wzorze w (2.12, uwaga pkt 8): kopuła w barwach wzoru: zieleń, turkus, fiolet   # mlk: paleta kopuły (z zieleń, t zielono-turkusowa, n turkusowo-niebieska; 25.11 r1: zielona kopuła zasłaniała pasma)
+                  cien=WAR.get('mcien', {'v': '#1e3c4c', 'x': '#0c3040'}.get(WAR.get('mlk', 'z'), '#24461a')), swiatlo=WAR.get('msw', {'z': '#c8ec7a', 't': '#8ee0c0', 'n': '#8ad8e8', 'w': '#b8f0d0', 'v': '#e0f8e8', 'x': '#7ee0c8'}[WAR.get('mlk', 'z')])),
         kora=dict(G['jakaranda']['kora'], barwa=WAR.get('mkora', '#a8743a'), galazki='#4a3018', nasyc=D('mkn', 1.3), jasn=D('mkj', 0.75)),
         zylki=dict(sila=D('mzs', 8.0), prog=D('mzp', 0.85), skala=D('mzsk', 0.35), znieks=D('mzd', 9.0), kolor=WAR.get('mzk', '#ffb43a')) if D('mzy', 0) else None,   # stare żyłki w shaderze (plama, r2), tylko z mzy=1
         zylki_linie=dict(n=int(D('mzn', 5)), r=D('mzr', 0.45), sila=D('mzl', 12.0), skret=D('mzt', 0.6), kolor=WAR.get('mzk', '#ffb43a')) if D('mzn', 5) else None,
@@ -920,6 +932,18 @@ def GATUNKI():
                       grzybki=D('mgn', 20), grzybki_kol=['#3a56c8', '#5a3fc0', '#2f70c8', '#4a48c0'], grzybki_em=D('mge', 0.5), grzybki_sk=D('mgs', 1.1), grzybki_kepy=int(D('mgk', 5)), z_los=D('mzl2', 0.15),
                       kopiec_r=D('mkpr', 0.2), kopiec_h=D('mkph', 0.08), kopiec_kol=WAR.get('mkpk', '#33461a'), mech=int(D('mmo', 60))),
         eks=D('eks', 0.3), nieb=D('nieb', 0.6), sw=D('sw', 1.3), korekta=None,
+    )
+    # --- drzewo mądrości (projekt 3.12, zastępuje wierzbę z pasmami z 25.11–3.12, która zostaje wyżej jako drzewo_madrosci_wierzba): „Wziąć drzewo
+    # jakarandy takie jakie jest … Randomowo 1/3 kolor zostaje, 1/3 kolor niebieski i 1/3 kolor turkusowy. Dołożyć krążący oksygen jak mamy w obecnym
+    # drzewie”. Kształt, ziarno, liście, kora i układ gron = jakaranda (grupy barw losuje osobny generator); większy px, bo pokaz drawDrzewoM jest na
+    # cały ekran. Krążący tlen, poświata i iskry rysuje gra (drawDrzewoM) wokół każdego sprite'a. Niebieski i turkus = paleta fioletu jakarandy
+    # z tym samym nasyceniem i jasnością w barwie 220° i 180° (HSV; turkus jasność × 0,9). mgn: 'baldach' (grono w jednej barwie) albo 'kwiat';
+    # mlg 1: także listki w 3 grupach (oliwka jakarandy, niebieski, turkus), bo projekt mówi o „listkach”.
+    _fio, _nieb, _turk = ('#6a2ab2', '#8e58d8', '#3c2280', '#5c24a2', '#a888ec'), ('#2a59b2', '#5888d8', '#224c80', '#2451a2', '#88b2ec'), ('#26a09e', '#4fc2be', '#1f736a', '#20928f', '#7ad4cc')
+    G['drzewo_madrosci'] = dict(G['jakaranda'], plik='drzewo_madrosci', px=D('mpx', 3.4),
+        kwiaty=dict(G['jakaranda']['kwiaty'], grupy=[_fio, _nieb, _turk], grupy_na=WAR.get('mgrp', 'baldach')),
+        lisc=dict(G['jakaranda']['lisc'], grupy=[dict(kolory=G['jakaranda']['lisc']['kolory']), dict(kolory=list(_nieb), cien='#0c1a40', swiatlo='#a8c4f0'),
+                                                  dict(kolory=list(_turk), cien='#06302c', swiatlo='#a0e4dc')]) if D('mlgr', 0) else G['jakaranda']['lisc'],
     )
     # --- kasztanowiec (Aesculus hippocastanum; w grze „Horse chestnut”, legendarny; karta `studio/krytyk/seed-pilot/kasztan-KARTA.md`, etap A 21.11):
     # przepis nowego dębu (gruby krótki pień, rozłożyste konary, gęsta szeroka kopuła z profilu wzoru, panel 2, wys./szer. 0,76), duże dłoniaste
