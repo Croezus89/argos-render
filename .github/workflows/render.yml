@@ -179,7 +179,10 @@ jobs:
           echo "tekstury: kora $(echo $K | wc -w), z zadania $(echo $D | wc -w)"
       - name: Render (bez wypisywania treści)
         run: |
-          sudo apt-get install -y -q libxi6 libxkbcommon0 libxxf86vm1 libgl1 libegl1 >/dev/null 2>&1 || true
+          PK='libxi6 libxkbcommon0 libxxf86vm1 libgl1 libegl1'
+          # 4.12: bez apt-get update instalacja cicho padała (maski Workbench: brak libEGL.so.1, kod 134); update tylko gdy trzeba
+          sudo apt-get install -y -q $PK >/dev/null 2>&1 || { sudo apt-get update -q >/dev/null 2>&1 && sudo apt-get install -y -q $PK >/dev/null 2>&1; } || true
+          ldconfig -p | grep -q 'libEGL.so.1' && echo 'libEGL: jest' || echo 'libEGL: BRAK (maski Workbench padną)'
           cd "$KOD"
           python3 - ~/zadanie.json "${{ matrix.shard }}" "${{ inputs.maszyny }}" > "$GITHUB_WORKSPACE/polecenia.txt" <<'PY'
           import json, os, sys
