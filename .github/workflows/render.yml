@@ -177,6 +177,18 @@ jobs:
           echo "DRZEWO_TEKSTURY=$HOME/tekstury" >> $GITHUB_ENV
           [ -n "$D" ] && echo "TEKSTURY=$HOME/tekstury" >> $GITHUB_ENV || true
           echo "tekstury: kora $(echo $K | wc -w), z zadania $(echo $D | wc -w)"
+      - name: Klucz pamięci modeli (hasz kodu generatorów bez okladka*.py)
+        id: mk
+        run: |
+          # 8.12: okladka.py buduje na każdej maszynie te same modele (drzewa, trawa, konewka: 1,5–2,5 min). Pamięć między przebiegami:
+          # klucz = hasz całego kodu z wyjątkiem okladka*.py (zmiana generatora = nowa pamięć), a okladka.py dokłada do nazwy pliku hasz swoich argumentów
+          k=$(cd "$KOD" && find . -type f ! -name 'okladka*.py' ! -name '*.png' ! -name '*.jpg' -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-16)
+          echo "k=$k" >> $GITHUB_OUTPUT; echo "OKL_WSPOLNY=$HOME/modele" >> $GITHUB_ENV; echo "klucz modeli: $k"
+      - name: Modele (pamięć podręczna)
+        uses: actions/cache@v4
+        with:
+          path: ~/modele
+          key: modele-v1-${{ steps.mk.outputs.k }}
       - name: Render (bez wypisywania treści)
         run: |
           PK='libxi6 libxkbcommon0 libxxf86vm1 libgl1 libegl1'
