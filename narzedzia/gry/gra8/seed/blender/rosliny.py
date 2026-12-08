@@ -1899,6 +1899,17 @@ def tkanina(nt, b, kolor_wej, nazwa='rough_linen', skala=0.18, kontrast=2.2, nor
         nm = nt.nodes.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = norm; nt.links.new(tn.outputs['Color'], nm.inputs['Color']); nt.links.new(nm.outputs['Normal'], b.inputs['Normal'])
 
 
+def brzeg_wstaw(nt, b, zb, k):   # 1.12 (krytyk gry r9, A4): kolor bazowy × od k przy ziemi (z = 0) do 1 na wysokości zb; mnożenie szarym zostawia odcień płótna
+    wej = [l for l in nt.links if l.to_node == b and l.to_socket.name == 'Base Color']
+    if not wej: return
+    src = wej[0].from_socket; nt.links.remove(wej[0])
+    geo = nt.nodes.new('ShaderNodeNewGeometry'); sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(geo.outputs['Position'], sep.inputs[0])
+    mr = nt.nodes.new('ShaderNodeMapRange'); mr.inputs['From Min'].default_value = 0.0; mr.inputs['From Max'].default_value = zb; mr.inputs['To Min'].default_value = k; mr.inputs['To Max'].default_value = 1.0
+    mr.interpolation_type = 'SMOOTHSTEP'; nt.links.new(sep.outputs['Z'], mr.inputs['Value'])
+    mul = nt.nodes.new('ShaderNodeMixRGB'); mul.blend_type = 'MULTIPLY'; mul.inputs['Fac'].default_value = 1.0
+    nt.links.new(src, mul.inputs[1]); nt.links.new(mr.outputs['Result'], mul.inputs[2]); nt.links.new(mul.outputs['Color'], b.inputs['Base Color'])
+
+
 def mat_tk(nazwa, kolor, skala=0.18, szorstkosc=0.85, sheen=0.3, kontrast=2.2):   # materiał z tkaniny w kolorze
     m = bpy.data.materials.new(nazwa); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = szorstkosc; b.inputs['Sheen Weight'].default_value = sheen
     rgb = nt.nodes.new('ShaderNodeRGB'); rgb.outputs[0].default_value = srgb(kolor); tkanina(nt, b, rgb.outputs[0], skala=skala, kontrast=kontrast); return m
@@ -1925,10 +1936,10 @@ def wygas_brzeg(plik, m=0.1):   # resztka cienia (półprzezroczyste piksele) ł
 
 def cienie_slonca():   # na płaszczyźnie cienia zostaje tylko miękki cień słońca (światła pomocnicze nisko nad ziemią rzucały długie smugi poza kadr sprite'a)
     for l in bpy.data.lights:
-        if l.type == 'SUN' and l.name != 'slonce': l.cycles.cast_shadow = False
+        if l.type == 'SUN' and l.name != 'slonce': l.use_shadow = False   # Blender 5: use_shadow (dawne cycles.cast_shadow)
 
 
-def namiot(kolor='#d9792f', plik='namiot', px=5, proporzec=None):   # pkt 10.7: namiot dwuspadowy (płótno Poly Haven CC0 w kolorze), front z uchylonym wejściem i ciepłym światłem latarenki, maszty, linki i śledzie; ustawiony skosem (front i bliższy dach widać naraz)
+def namiot_stary(kolor='#d9792f', plik='namiot', px=5, proporzec=None):   # pkt 10.7: namiot dwuspadowy (płótno Poly Haven CC0 w kolorze), front z uchylonym wejściem i ciepłym światłem latarenki, maszty, linki i śledzie; ustawiony skosem (front i bliższy dach widać naraz)
     import random
     czysto(); swiatla_g(); random.seed(707); s0 = bpy.context.scene; s0.cycles.samples = max(A.samples, 96)
     s0.world.node_tree.nodes['Background'].inputs[0].default_value = srgb('#e2d6c6')
@@ -1976,16 +1987,148 @@ def namiot(kolor='#d9792f', plik='namiot', px=5, proporzec=None):   # pkt 10.7: 
     o = walec('spiwor', 3.0, 3.0, 13.0, (L / 2 - 9, -4.5, 3.2), m=mat_tk('spiwor', '#c0392b', 0.4)); o.rotation_euler = (math.radians(90), 0, math.radians(12)); gladko(o, 1)   # zwinięty śpiwór w wejściu
     lat = kula((L / 2 - 6, 0, H * 0.55), (1.3, 1.3, 1.6), emisja(mat('latarka', '#ffd59a', 0.3), '#ffc277', 12.0), 16); lat.active_material.cycles.emission_sampling = 'NONE'   # latarenka pod kalenicą: ciepłe światło wnętrza (bez próbkowania jak lampa: inaczej płaszczyzna cienia łapie cień płótna wokół namiotu)
     lina((L / 2 - 6, 0, H * 0.55 + 1.6), (L / 2 - 6, 0, H - 1.0), 0.12, sznur)
-    sw = bpy.data.lights.new('wnetrze', 'POINT'); sw.energy = 16000; sw.color = srgb('#ffb466')[:3]; sw.shadow_soft_size = 2.0; sw.cycles.cast_shadow = False; ol = bpy.data.objects.new('wnetrze', sw); s0.collection.objects.link(ol); ol.location = (L / 2 - 8, 0, H * 0.5)
+    sw = bpy.data.lights.new('wnetrze', 'POINT'); sw.energy = 16000; sw.color = srgb(NM['sw_kol'])[:3]; sw.shadow_soft_size = 2.0; sw.cycles.cast_shadow = False; ol = bpy.data.objects.new('wnetrze', sw); s0.collection.objects.link(ol); ol.location = (L / 2 - 8, 0, H * 0.5)
     if proporzec:   # proporczyk na przednim maszcie
         o = siatka('proporzec', [(L / 2 + 0.4, 0, H + 2.9), (L / 2 + 0.4, 0, H + 0.9), (L / 2 + 6.0, 0.6, H + 2.0)], [(0, 1, 2)], mat_tk('proporzec_m', proporzec, 0.4)); o.modifiers.new('grub', 'SOLIDIFY').thickness = 0.2
     grupa(przed, zb); zb.rotation_euler = (0, 0, math.radians(-52))   # front do gracza z prawej (wejście widać)
     cien_pod(160, 120); cienie_slonca()
     kamera((8, 0, 16), 112, 62, px); render(plik, (0, 0, 0), px); wygas_brzeg(plik)
 
+# 1.12 (krytyk oprawy r8, luka 2): namioty według wzoru obozu harcerzy: oliwkowe płótno (kolor próbkowany
+# z jej obrazka, Lab ok. 42/-13/41 na ekranie), żółta lilijka z geometrii na bocznym skrzydle, skrzyżowane drewniane tyczki u szczytu z obu końców, latarnia w wejściu,
+# zwinięta mata przy boku. Ze wzoru tylko kolor płótna i kształt (zasada 24.11), nic nie śledzimy. Dawne namioty: namiot_stary (sprite'y *_stary).
+NM = {'plotno': '#383e02', 'plotno_b': '#353c04', 'tk': 0.16, 'sheen': 0.05, 'lil': '#e0a812', 'lil_h': 18.0, 'lil_v': 0.47, 'lil_x': 0.0, 'tycz': '#b07c3a', 'tycz_r': 0.7,
+      'tycz_e': 5.0, 'lat': '#e0a812', 'lat_s': 5.0, 'lat_x': -1.0, 'swiatlo': 30000.0, 'sw_kol': '#ffc35a', 'mata': '#9c8040', 'podloga': '#8a6a3a', 'sznur': '#d9c9a0', 'ciem': 0.62,
+      'brz_k': 0.66, 'brz_z': 7.0}
+# 1.12 (krytyk gry r9, A3 i A4): latarnia świeci żółcią lilijki (lat = NM['lil'], dawniej #ffc35a przy sile 20 i 4 j. w głąb wejścia: na telefonie niewidoczna), wisi w samym wejściu
+# (lat_x: przesunięcie od krawędzi wejścia; kształt bez zmian), cieplejsze i mocniejsze światło wnętrza (jak złote wnętrze w jej wzorze);
+# brzeg płótna przy ziemi ciemniejszy w tym samym odcieniu (mnożnik jasności brz_k od ziemi do wysokości brz_z, L* ok. -8): namiot nie zlewa się z łąką i grzybami.
 
-def namioty():
-    namiot('#c95f22', 'namiot_pomaranczowy', proporzec='#f2c230'); namiot('#2a6a96', 'namiot_niebieski')
+
+def lilijka_kontury():   # lilijka (fleur-de-lis) w kwadracie jednostkowym: x od -0,5 do 0,5, y od 0 do 1; lista zamkniętych konturów 2D
+    def luk(P, w0, n=20, ost=0.0):   # pasek wzdłuż krzywej Béziera 3. stopnia (4 punkty P), szerokość od w0 do ost (zwężony koniec)
+        L, R = [], []
+        for i in range(n + 1):
+            t = i / n; u = 1 - t; p = [u ** 3 * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t ** 3 * P[3][k] for k in (0, 1)]
+            d = [3 * u * u * (P[1][k] - P[0][k]) + 6 * u * t * (P[2][k] - P[1][k]) + 3 * t * t * (P[3][k] - P[2][k]) for k in (0, 1)]; dl = math.hypot(*d) or 1; nx, ny = -d[1] / dl, d[0] / dl
+            w = (w0 + (ost - w0) * t ** 1.5) * (0.7 + 0.5 * math.sin(math.pi * min(1, t * 1.1)))
+            L.append((p[0] + nx * w, p[1] + ny * w)); R.append((p[0] - nx * w, p[1] - ny * w))
+        return L + R[::-1]
+    srodek = [(0, 1.0), (0.08, 0.9), (0.15, 0.77), (0.19, 0.63), (0.17, 0.48), (0.12, 0.37), (0.06, 0.3), (0, 0.26)]
+    K = [srodek + [(-x, y) for x, y in srodek[-2:0:-1]],
+         [(-0.27, 0.2), (0.27, 0.2), (0.29, 0.255), (0.27, 0.31), (-0.27, 0.31), (-0.29, 0.255)],   # opaska
+         [(-0.06, 0.22), (0.06, 0.22), (0.045, 0.11), (0, 0.03), (-0.045, 0.11)]]   # dolny trzonek
+    for s in (-1, 1):
+        K.append([(s * x, y) for x, y in luk(((0.07, 0.3), (0.16, 0.66), (0.5, 0.8), (0.43, 0.42)), 0.075, ost=0.02)])   # boczny płatek zawinięty w dół
+        K.append([(s * x, y) for x, y in luk(((0.05, 0.21), (0.12, 0.08), (0.26, 0.04), (0.32, 0.13)), 0.045, ost=0.01)])   # dolny wąs
+    return K
+
+
+def lilijka(nazwa, srodek, os_x, os_y, h, m, cel=None):   # lilijka na płaszczyźnie (os_x, os_y), wysokość h; przyklejona do powierzchni cel (shrinkwrap)
+    import bmesh
+    os_z = os_x.cross(os_y).normalized(); me = bpy.data.meshes.new(nazwa); bm = bmesh.new()
+    for K in lilijka_kontury():
+        V = [bm.verts.new(Vector(srodek) + os_x * (x * h) + os_y * ((y - 0.5) * h)) for x, y in K]
+        try: bm.faces.new(V)
+        except ValueError: pass
+    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        if f.normal.dot(os_z) < 0: f.normal_flip()
+    bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(nazwa, me); bpy.context.scene.collection.objects.link(o); daj(o, m)
+    if cel:
+        sw = o.modifiers.new('przyklej', 'SHRINKWRAP'); sw.target = cel; sw.wrap_method = 'PROJECT'; sw.use_negative_direction = True; sw.use_project_z = False
+        sw.use_project_x = False; sw.use_project_y = False; sw.wrap_mode = 'OUTSIDE_SURFACE'; sw.offset = 0.18
+    o.modifiers.new('grub', 'SOLIDIFY').thickness = 0.12
+    return o
+
+
+def namiot(kolor=None, plik='namiot', px=5, wariant=0):   # namiot harcerski według wzoru obozu (parametry NM; wariant 1 = drugi namiot: inny odcień płótna)
+    import random
+    czysto(); swiatla_g(); random.seed(707 + wariant); s0 = bpy.context.scene; s0.cycles.samples = max(A.samples, 96)
+    s0.world.node_tree.nodes['Background'].inputs[0].default_value = srgb('#e2d6c6')
+    L, W, H = 56.0, 21.0, 36.0; NU, NV = 28, 14   # długość kalenicy, pół szerokości podłogi, wysokość (bez zmian: ta sama kamera i kotwica co dawne sprite'y)
+    kolor = kolor or (NM['plotno_b'] if wariant else NM['plotno'])
+    plotno = mat_tk('plotno', kolor, NM['tk'], 0.85, NM['sheen'], 2.6); ao_wstaw(plotno.node_tree, plotno.node_tree.nodes['Principled BSDF'], 5.0, 0.5)
+    if NM['brz_k'] < 1: brzeg_wstaw(plotno.node_tree, plotno.node_tree.nodes['Principled BSDF'], NM['brz_z'], NM['brz_k'])
+    ciemny = mat_tk('lamowka', '#' + ''.join('%02x' % int(int(kolor[i:i + 2], 16) * NM['ciem']) for i in (1, 3, 5)), 0.3)
+    zb = pusty('namiot'); przed = set(bpy.data.objects); dachy = {}
+    for s in (-1, 1):   # dwa skrzydła dachu z lekkim zwisem
+        V, F = [], []
+        no = Vector((0, s * H, W)).normalized()
+        for i in range(NU + 1):
+            x = -L / 2 + L * i / NU
+            for j in range(NV + 1):
+                v = j / NV; zw = 1.4 * math.sin(math.pi * i / NU) ** 0.8 * math.sin(math.pi * min(1.0, v)) ** 0.8 + 0.3 * math.sin(i * 1.7 + j * 0.9 + wariant) * math.sin(math.pi * v)
+                p = Vector((x, s * W * v * 1.02, H * (1 - v) + 0.2)) - no * zw; V.append(tuple(p))
+        for i in range(NU):
+            for j in range(NV): a = i * (NV + 1) + j; F.append((a, a + 1, a + NV + 2, a + NV + 1))
+        o = siatka('dach', V, F, plotno); o.modifiers.new('grub', 'SOLIDIFY').thickness = 0.35; dachy[s] = o
+        for xs in (-L / 3, L / 3):   # szwy paneli płótna od kalenicy do dołu (z dala od lilijki)
+            i = round((xs + L / 2) / L * NU); lina(Vector(V[i * (NV + 1)]) + no * 0.3, Vector(V[i * (NV + 1) + NV]) + no * 0.3, 0.2, ciemny, 'szew')
+    for xg, typ in ((-L / 2, 'tyl'), (L / 2, 'przod')):   # szczyty: tył pełny, przód z wejściem (poły zwinięte na boki)
+        if typ == 'tyl':
+            o = siatka('szczyt_t', [(xg, -W, 0.2), (xg, W, 0.2), (xg, 0, H + 0.2)], [(0, 1, 2)], plotno); o.modifiers.new('grub', 'SOLIDIFY').thickness = 0.35
+        else:
+            wd, hd = 0.55 * W, 0.85 * H
+            for s in (-1, 1):
+                V = [(xg, s * W, 0.2), (xg, s * wd, 0.2), (xg, 0, hd), (xg, 0, H + 0.2)]; o = siatka('szczyt_p', V, [(0, 1, 2, 3)], plotno); o.modifiers.new('grub', 'SOLIDIFY').thickness = 0.35
+                lina((xg + 0.7, s * wd * 1.05, 0.6), (xg + 0.5, s * 0.8, hd - 0.5), 1.1, plotno, 'pola')   # zwinięta poła przy krawędzi wejścia
+    for x in (-L / 2, L / 2):   # lamówki krawędzi szczytów
+        lina((x, -W * 1.02, 0.35), (x, 0, H + 0.4), 0.4, ciemny, 'lam'); lina((x, W * 1.02, 0.35), (x, 0, H + 0.4), 0.4, ciemny, 'lam')
+    lina((-L / 2, 0, H + 0.5), (L / 2, 0, H + 0.5), 0.5, ciemny, 'lam_k')
+    for s in (-1, 1): lina((-L / 2, s * W * 1.02, 0.4), (L / 2, s * W * 1.02, 0.4), 0.5, ciemny, 'lam_d')
+    # lilijka (znak harcerski) na skrzydle zwróconym do gracza (s = -1 po obrocie -52°), żółta, z geometrii
+    sl = Vector((0, -W, -H)).normalized(); v = NM['lil_v']; c = Vector((NM['lil_x'], -W * v * 1.02, H * (1 - v) + 0.2)) + Vector((0, -H, W)).normalized() * 0.6
+    lilijka('lilijka', c, Vector((1, 0, 0)), -sl, NM['lil_h'], mat('lilijka_m', NM['lil'], 0.55, sheen=0.2), dachy[-1])
+    drewno = mat('tyczka', NM['tycz'], 0.6, szum=0.9, bump=0.15); sznur = mat('sznur', NM['sznur'], 0.7); slad = mat('sled', '#a9b0b5', 0.35, 0.6)
+    szczyty = []
+    for xg, dx in ((-L / 2 - 0.9, -1), (L / 2 + 0.9, 1)):   # skrzyżowane tyczki u szczytu z obu końców (jak w jej wzorze), wiązanie sznurem w krzyżu
+        Ap = Vector((xg, 0, H + 0.9))
+        for s, ox in ((-1, -0.45), (1, 0.45)):
+            F0 = Vector((xg + ox, s * W * 1.12, 0.0)); d = (Ap + Vector((ox, 0, 0)) - F0).normalized(); T = Ap + Vector((ox, 0, 0)) + d * NM['tycz_e']
+            lina(F0, T, NM['tycz_r'], drewno, 'tyczka'); kula(tuple(T), (NM['tycz_r'] * 1.05,) * 3, drewno, 10)
+            for k in (0.55, 0.8):   # owijki sznura na tyczce
+                P = F0 + (T - F0) * k; kula(tuple(P), (NM['tycz_r'] * 1.35, NM['tycz_r'] * 1.35, NM['tycz_r'] * 1.35), sznur, 10)
+        kula(tuple(Ap), (1.6, 1.6, 1.3), sznur, 12); szczyty.append(Ap)
+    def sled(P):   # śledź wbity skosem
+        o = walec('sled', 0.3, 0.22, 2.6, (P[0], P[1], 0.9), m=slad); o.rotation_euler = (0, math.radians(18 if P[0] > 0 else -18), 0); kula((P[0], P[1], 2.2), (0.45, 0.45, 0.3), slad, 10)
+    for sx, Ap in zip((-1, 1), szczyty):
+        P = (sx * (L / 2 + 15), 0, 0); lina(tuple(Ap), (P[0], 0, 2.0), 0.22, sznur); sled(P)
+        for s in (-1, 1):
+            Q = (sx * L * 0.3, s * (W + 9), 0); lina((sx * L * 0.3, s * W * 1.02, 0.8), (Q[0], Q[1], 2.0), 0.2, sznur); sled(Q)
+    siatka('podloga', [(-L / 2, -W, 0.25), (L / 2, -W, 0.25), (L / 2, W, 0.25), (-L / 2, W, 0.25)], [(0, 1, 2, 3)], mat_tk('podloga', NM['podloga'], 0.3))
+    o = walec('spiwor', 3.0, 3.0, 12.0, (L / 2 - 10, 5.0, 3.2), m=mat_tk('spiwor', '#7a4f2a', 0.4)); o.rotation_euler = (math.radians(90), 0, math.radians(-8)); gladko(o, 1)   # zwinięty śpiwór w głębi
+    # zwinięta mata przy boku zwróconym do gracza (jak w jej wzorze: rulon z widocznym spiralnym końcem i dwoma paskami)
+    mt = mat_tk('mata', NM['mata'], 0.5); mr = mat('mata_kon', '#' + ''.join('%02x' % int(int(NM['mata'][i:i + 2], 16) * 0.45) for i in (1, 3, 5)), 0.8)
+    xm, ym, rm, lm = -L / 2 + 13 - 6 * wariant, -W - 4.2, 3.4, 13.0
+    o = walec('mata', rm, rm, lm, (xm, ym, rm), m=mt); o.rotation_euler = (0, math.radians(90), 0); gladko(o, 1)
+    for ex in (-1, 1):
+        for r in (rm * 0.35, rm * 0.68, rm * 0.95):
+            bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.16, location=(xm + ex * lm / 2, ym, rm), rotation=(0, math.radians(90), 0)); daj(bpy.context.object, mr)
+        bpy.ops.mesh.primitive_torus_add(major_radius=rm + 0.1, minor_radius=0.3, location=(xm + ex * lm * 0.28, ym, rm), rotation=(0, math.radians(90), 0)); daj(bpy.context.object, sznur)
+    # latarnia w wejściu pod szczytem: daszek, szklany klosz z ciepłym światłem, podstawa, pałąk
+    lx, lz = L / 2 + NM['lat_x'], H * 0.6; metal = mat('lat_metal', '#3b2c1c', 0.45, 0.6)
+    walec('lat_dol', 2.0, 2.0, 0.7, (lx, 0, lz - 2.3), m=metal); walec('lat_dach', 2.1, 0.6, 1.6, (lx, 0, lz + 2.7), m=metal)
+    szk = walec('lat_klosz', 1.7, 1.7, 4.0, (lx, 0, lz), m=emisja(mat('lat_szklo', '#ffe3a8', 0.2), NM['lat'], NM['lat_s'])); szk.active_material.cycles.emission_sampling = 'NONE'
+    for a in range(4): walec('lat_pret', 0.18, 0.18, 4.2, (lx + 1.8 * math.cos(a * math.pi / 2 + 0.6), 1.8 * math.sin(a * math.pi / 2 + 0.6), lz), m=metal)
+    bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.15, location=(lx, 0, lz + 4.0), rotation=(math.radians(90), 0, 0)); daj(bpy.context.object, metal)
+    lina((lx, 0, lz + 4.9), (lx, 0, H - 0.6), 0.14, sznur)
+    sw = bpy.data.lights.new('wnetrze', 'POINT'); sw.energy = NM['swiatlo']; sw.color = srgb(NM['sw_kol'])[:3]; sw.shadow_soft_size = 2.0; sw.use_shadow = False
+    ol = bpy.data.objects.new('wnetrze', sw); s0.collection.objects.link(ol); ol.location = (lx - 2, 0, lz)
+    grupa(przed, zb); zb.rotation_euler = (0, 0, math.radians(-52))   # front do gracza z prawej (wejście widać), skrzydło z lilijką do gracza z lewej
+    cien_pod(160, 120); cienie_slonca()
+    kamera((8, 0, 16), 112, 62, px); render(plik, (0, 0, 0), px); wygas_brzeg(plik)
+
+
+def namioty():   # wariant: --wariant JSON albo k=v (Actions, strojenie.py) zmienia NM
+    NM.update(kp_war(A.wariant or ''))
+    if A.wariant.strip(): open(os.path.join(A.out, 'wariant.txt'), 'w').write(A.wariant + '\n')
+    namiot(None, 'namiot_pomaranczowy', wariant=0); namiot(None, 'namiot_niebieski', wariant=1)
+
+
+def namioty_stare():   # dawne namioty (do 1.12): pomarańczowy z proporczykiem i niebieski; sprite'y *_stary dla flagi window.__namiotStary
+    namiot_stary('#c95f22', 'namiot_pomaranczowy_stary', proporzec='#f2c230'); namiot_stary('#2a6a96', 'namiot_niebieski_stary')
+
 
 
 # harcerz: postać z boku (twarzą w prawo, głowa obrócona do gracza), stawy jako puste obiekty, pozy obrotami; wymiary bazowe (ok. 27 j.) ×F
@@ -3840,7 +3983,7 @@ ZADANIA_M7 = {'zwierzeta_lasu': lambda: zwierzeta_lasu(), 'wrzos': lambda: wrzos
 
 
 ZADANIA_M9 = {'r_kaktus': r_kaktus, 'trufle': trufle, 'trufla_gleba': trufla_gleba}   # pkt 9.2 i 9.3 specyfikacji projektantki 11.11 (nagrody wilka i dzika)
-ZADANIA_M10 = {'bobr': bobry, 'bobr_idzie': lambda: bobr('zw_bobr'), 'bobr_niesie': lambda: bobr('zw_bobr_niesie', True), 'jeziorko': jeziorko, 'scieta_choinka': scieta_choinka, 'bobr_niesie_chod': lambda: bobr('zw_bobr_niesie', True, klatek=4), 'namioty': namioty, 'harcerze': harcerze, 'harcerz_kuca': harcerz_kuca, 'ognisko': ognisko}   # pkt 10.5 specyfikacji projektantki 11.11 (bobry)
+ZADANIA_M10 = {'bobr': bobry, 'bobr_idzie': lambda: bobr('zw_bobr'), 'bobr_niesie': lambda: bobr('zw_bobr_niesie', True), 'jeziorko': jeziorko, 'scieta_choinka': scieta_choinka, 'bobr_niesie_chod': lambda: bobr('zw_bobr_niesie', True, klatek=4), 'namioty': namioty, 'namioty_stare': namioty_stare, 'harcerze': harcerze, 'harcerz_kuca': harcerz_kuca, 'ognisko': ognisko}   # pkt 10.5 specyfikacji projektantki 11.11 (bobry)
 
 
 ZADANIA = {**ZADANIA5, **ZADANIA_M7, **ZADANIA_M9, **ZADANIA_M10, 'jez': jez, 'ptaki3': ptaki3, 'ptaki_pierzaste': ptaki_pierzaste, 'ptaki_male': ptaki3, 'sojka_bok': sojka_bok, 'mysz': mysz, 'dzieciol': dzieciol, 'nosiciele': nosiciele, 'motyl': motyl, 'pomocnicy': pomocnicy, 'jelonek': lambda: [jelonek(p) for p in ('bok', 'glowa', 'je')], 'wiewiorka': wiewiorka, 'katalog': lambda: [f() for f in ZADANIA5.values()], 'kwiaty': lambda: [kwiat(i) for i in range(5)], 'krzewy': lambda: [krzew(i) for i in range(3)], 'rzadki': rzadki, 'mloda': mloda,
