@@ -32,7 +32,7 @@ import studio as ST
 
 A = ST.argumenty()
 import json
-# 24.11: --wariant także jako JSON (render.yml na argos-render podaje warianty jako JSON z kluczem _klucz); wariant.txt dla strojenie.py
+# 24.11: --wariant także jako JSON (render.yml w publicznym repo renderu podaje warianty jako JSON z kluczem _klucz); wariant.txt dla strojenie.py
 WAR = ({str(k): str(v) for k, v in json.loads(A.wariant).items() if k != '_klucz'} if A.wariant.strip().startswith('{')
        else dict((p.split('=') + [''])[:2] for p in A.wariant.split(',') if p))
 if A.wariant.strip(): open(os.path.join(A.out, 'wariant.txt'), 'w').write(A.wariant + '\n')
